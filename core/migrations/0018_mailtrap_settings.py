@@ -12,7 +12,7 @@ def clear_legacy_resend_keys(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0009_email_resend_settings'),
+        ('core', '0017_all_deposits_on'),
     ]
 
     operations = [
