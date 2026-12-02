@@ -9,7 +9,7 @@ from django.core.mail import EmailMultiAlternatives
 from django.utils import timezone
 
 from .models import EmailOTP, CompanySetting
-from .email_backends import get_active_resend_key, get_active_from_email
+from .email_backends import get_active_mailtrap_token, get_active_from_email
 
 CODE_TTL = 10          # minutes
 RESEND_WAIT = 60       # seconds between codes
@@ -24,14 +24,14 @@ PURPOSE_TEXT = {
 
 
 def email_configured():
-    """True if either Resend API or SMTP is configured via CompanySetting or environment."""
+    """True if either Mailtrap API or SMTP is configured via CompanySetting or environment."""
     try:
         cs = CompanySetting.get_settings()
         if cs.is_email_configured():
             return True
     except Exception:
         pass
-    return bool(getattr(settings, 'RESEND_API_KEY', '') or getattr(settings, 'EMAIL_HOST', ''))
+    return bool(getattr(settings, 'MAILTRAP_API_TOKEN', '') or getattr(settings, 'EMAIL_HOST', ''))
 
 
 def codes_available():

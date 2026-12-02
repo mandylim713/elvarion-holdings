@@ -1063,7 +1063,7 @@ def admin_management(request):
         'daily': daily,
         'queue_total': queue_total,
         'settings': CompanySetting.get_settings(),
-        'resend_configured': bool(CompanySetting.get_settings().get_resend_api_key()),
+        'mailtrap_configured': bool(CompanySetting.get_settings().get_mailtrap_api_token()),
         'email_configured': CompanySetting.get_settings().is_email_configured(),
         'active_sender': CompanySetting.get_settings().get_sender_email(),
     }
@@ -1434,10 +1434,10 @@ def admin_save_settings(request):
 
 @staff_required
 def admin_save_email_settings(request):
-    """Save Resend API key, sender email, admin alert email, and verification options"""
+    """Save Mailtrap API token, sender email, admin alert email, and verification options"""
     if request.method == 'POST':
         cs = CompanySetting.get_settings()
-        cs.resend_api_key = request.POST.get('resend_api_key', '').strip()
+        cs.mailtrap_api_token = request.POST.get('mailtrap_api_token', '').strip()
         cs.sender_email = request.POST.get('sender_email', '').strip()
         cs.admin_email = request.POST.get('admin_email', '').strip()
         cs.require_email_verification = request.POST.get('require_email_verification') == '1'
@@ -1454,13 +1454,13 @@ def admin_save_email_settings(request):
         cs.smtp_use_tls = request.POST.get('smtp_use_tls') == '1'
         
         cs.save()
-        messages.success(request, 'Mailing system & Resend configuration saved successfully.')
+        messages.success(request, 'Mailing system & Mailtrap configuration saved successfully.')
     return redirect('/management/#email')
 
 
 @staff_required
 def admin_send_test_email(request):
-    """Trigger a live test message to verify Resend or SMTP delivery"""
+    """Trigger a live test message to verify Mailtrap or SMTP delivery"""
     if request.method == 'POST':
         to_email = request.POST.get('test_email', '').strip()
         if not to_email:

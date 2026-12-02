@@ -117,8 +117,8 @@ LOGOUT_REDIRECT_URL = 'home'
 
 
 # ---------------------------------------------------------------- Email (OTP codes, notifications)
-# Supports Resend API (default) or any SMTP server, configurable via environment or the Admin Console.
-RESEND_API_KEY = os.environ.get('RESEND_API_KEY', '')
+# Supports Mailtrap Sending API (default) or any SMTP server, configurable via environment or the Admin Console.
+MAILTRAP_API_TOKEN = os.environ.get('MAILTRAP_API_TOKEN', '')
 EMAIL_HOST = os.environ.get('EMAIL_HOST', '')
 EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
 EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')

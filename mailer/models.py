@@ -39,7 +39,7 @@ class EmailLog(models.Model):
     reply_to   = models.CharField(max_length=150, blank=True)
     cc         = models.CharField(max_length=500, blank=True)
     status     = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_QUEUED)
-    resend_id  = models.CharField(max_length=80, blank=True, help_text="Resend message ID")
+    message_id = models.CharField(max_length=120, blank=True, help_text="Mailtrap message ID")
     error_msg  = models.TextField(blank=True)
     sent_by    = models.CharField(max_length=80, blank=True, help_text="Admin username or 'system'")
     template   = models.ForeignKey(

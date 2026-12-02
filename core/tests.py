@@ -459,14 +459,14 @@ class TestSeparateAdminLogin(TestCase):
         self.client.post(reverse('admin_login'), {'identifier': 'boss', 'password': 'Boss!Passw0rd'})
         # Save email settings
         r = self.client.post(reverse('admin_save_email_settings'), {
-            'resend_api_key': 're_test_key_12345678',
+            'mailtrap_api_token': 'mt_test_token_12345678',
             'sender_email': 'Elvarion Holdings <support@elvarionholdings.com>',
             'admin_email': 'support@elvarionholdings.com',
             'require_email_verification': '1'
         })
         self.assertRedirects(r, '/management/#email')
         cs = CompanySetting.get_settings()
-        self.assertEqual(cs.resend_api_key, 're_test_key_12345678')
+        self.assertEqual(cs.mailtrap_api_token, 'mt_test_token_12345678')
         self.assertEqual(cs.sender_email, 'Elvarion Holdings <support@elvarionholdings.com>')
         self.assertEqual(cs.admin_email, 'support@elvarionholdings.com')
         self.assertTrue(cs.require_email_verification)

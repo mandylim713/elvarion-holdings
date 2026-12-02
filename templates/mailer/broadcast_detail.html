@@ -37,13 +37,13 @@
       {% if logs %}
       <div class="table-wrap">
         <table>
-          <thead><tr><th>To</th><th>Status</th><th>Resend ID</th><th>Time</th></tr></thead>
+          <thead><tr><th>To</th><th>Status</th><th>Message ID</th><th>Time</th></tr></thead>
           <tbody>
           {% for log in logs %}
             <tr>
               <td>{{ log.to_address }}</td>
               <td><span class="badge badge-{{ log.status }}">{{ log.status }}</span></td>
-              <td style="font-family:monospace;font-size:11px;color:#6b7280">{{ log.resend_id|default:"—" }}</td>
+              <td style="font-family:monospace;font-size:11px;color:#6b7280">{{ log.message_id|default:"—" }}</td>
               <td style="font-size:12px;color:#6b7280">{{ log.sent_at|date:"H:i:s" }}</td>
             </tr>
           {% endfor %}

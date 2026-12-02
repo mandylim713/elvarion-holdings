@@ -116,7 +116,7 @@ def compose(request):
                 sent_by=request.user.username,
             )
             if log.status == 'sent':
-                messages.success(request, f'Email sent to {to_address} (Resend ID: {log.resend_id})')
+                messages.success(request, f'Email sent to {to_address} (Mailtrap ID: {log.message_id})')
             else:
                 messages.error(request, f'Failed to send: {log.error_msg}')
             return redirect('mailer:logs')

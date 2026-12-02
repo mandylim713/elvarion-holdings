@@ -417,9 +417,9 @@ class CompanySetting(models.Model):
     cashapp_tag = models.CharField(max_length=80, default='$ElvarionHoldings')
     wise_email = models.CharField(max_length=120, default='payments@elvarionholdings.com')
 
-    # Email & Mailing System Configuration (Resend & SMTP)
-    resend_api_key = models.CharField(max_length=150, blank=True, default='', help_text='Resend API Key (re_...)')
-    sender_email = models.CharField(max_length=150, blank=True, default='Elvarion Holdings <support@elvarionholdings.com>', help_text='Sender address (must use verified domain in Resend)')
+    # Email & Mailing System Configuration (Mailtrap & SMTP)
+    mailtrap_api_token = models.CharField(max_length=150, blank=True, default='', help_text='Mailtrap Sending API Token')
+    sender_email = models.CharField(max_length=150, blank=True, default='Elvarion Holdings <support@elvarionholdings.com>', help_text='Sender address (must use verified domain in Mailtrap)')
     admin_email = models.CharField(max_length=150, blank=True, default='support@elvarionholdings.com', help_text='Email address to receive platform administrator notifications')
     smtp_host = models.CharField(max_length=120, blank=True, default='')
     smtp_port = models.PositiveIntegerField(default=587)
@@ -459,9 +459,9 @@ class CompanySetting(models.Model):
     def __str__(self):
         return f"{self.site_name} Settings"
 
-    def get_resend_api_key(self):
+    def get_mailtrap_api_token(self):
         from django.conf import settings
-        return (self.resend_api_key or getattr(settings, 'RESEND_API_KEY', '')).strip()
+        return (self.mailtrap_api_token or getattr(settings, 'MAILTRAP_API_TOKEN', '')).strip()
 
     def get_sender_email(self):
         from django.conf import settings
@@ -476,7 +476,7 @@ class CompanySetting(models.Model):
 
     def is_email_configured(self):
         from django.conf import settings
-        return bool(self.get_resend_api_key() or self.smtp_host or getattr(settings, 'EMAIL_HOST', ''))
+        return bool(self.get_mailtrap_api_token() or self.smtp_host or getattr(settings, 'EMAIL_HOST', ''))
 
     @classmethod
     def get_settings(cls):

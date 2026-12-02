@@ -12,12 +12,12 @@ from django.db import connection
 
 
 class Command(BaseCommand):
-    help = 'Seed Resend API key and default email templates into the database.'
+    help = 'Seed Mailtrap API token and default email templates into the database.'
 
     def handle(self, *args, **options):
         self.stdout.write('[mailer] Running setup_mailer...')
 
-        # ── 1. Seed CompanySetting with Resend credentials ───────────────────
+        # ── 1. Seed CompanySetting with Mailtrap credentials ─────────────────
         tables = connection.introspection.table_names()
         if 'core_companysetting' not in tables:
             self.stdout.write(self.style.WARNING(
@@ -27,15 +27,15 @@ class Command(BaseCommand):
             from core.models import CompanySetting
             cs, created = CompanySetting.objects.get_or_create(id=1)
 
-            env_key    = os.environ.get('RESEND_API_KEY', '').strip()
+            env_token  = os.environ.get('MAILTRAP_API_TOKEN', '').strip()
             env_from   = os.environ.get('DEFAULT_FROM_EMAIL',
                                         'Elvarion Holdings <support@elvarionholdings.com>').strip()
             env_admin  = 'support@elvarionholdings.com'
 
             changed = False
             # Always update from env if env has a value (env is authoritative)
-            if env_key and cs.resend_api_key != env_key:
-                cs.resend_api_key = env_key
+            if env_token and cs.mailtrap_api_token != env_token:
+                cs.mailtrap_api_token = env_token
                 changed = True
             if not cs.sender_email:
                 cs.sender_email = env_from
@@ -52,7 +52,7 @@ class Command(BaseCommand):
             if changed:
                 cs.save()
                 self.stdout.write(self.style.SUCCESS(
-                    f'[mailer] CompanySetting updated — resend_api_key={"SET" if cs.resend_api_key else "EMPTY"}'
+                    f'[mailer] CompanySetting updated — mailtrap_api_token={"SET" if cs.mailtrap_api_token else "EMPTY"}'
                 ))
             else:
                 self.stdout.write('[mailer] CompanySetting already configured — no changes.')

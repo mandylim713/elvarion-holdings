@@ -32,7 +32,7 @@
         <tr><td style="color:#6b7280;padding:6px 0;padding-right:12px">Subject</td><td>{{ log.subject }}</td></tr>
         {% if log.reply_to %}<tr><td style="color:#6b7280;padding:6px 0;padding-right:12px">Reply-To</td><td>{{ log.reply_to }}</td></tr>{% endif %}
         {% if log.cc %}<tr><td style="color:#6b7280;padding:6px 0;padding-right:12px">CC</td><td>{{ log.cc }}</td></tr>{% endif %}
-        <tr><td style="color:#6b7280;padding:6px 0;padding-right:12px">Resend ID</td><td style="font-family:monospace;font-size:11px">{{ log.resend_id|default:"—" }}</td></tr>
+        <tr><td style="color:#6b7280;padding:6px 0;padding-right:12px">Message ID</td><td style="font-family:monospace;font-size:11px">{{ log.message_id|default:"—" }}</td></tr>
         <tr><td style="color:#6b7280;padding:6px 0;padding-right:12px">Sent By</td><td>{{ log.sent_by|default:"system" }}</td></tr>
         <tr><td style="color:#6b7280;padding:6px 0;padding-right:12px">Time</td><td>{{ log.sent_at|date:"N j, Y H:i" }}</td></tr>
         {% if log.template %}<tr><td style="color:#6b7280;padding:6px 0;padding-right:12px">Template</td><td>{{ log.template.name }}</td></tr>{% endif %}

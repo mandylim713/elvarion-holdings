@@ -1,15 +1,16 @@
 """
 mailer/sender.py
 ~~~~~~~~~~~~~~~~
-Core send function that wraps the Resend HTTP API (stdlib only — no extra packages).
-Logs every dispatch to EmailLog. Reads API key from CompanySetting DB first,
-then falls back to RESEND_API_KEY env var, then to Django console backend.
+Core send function that wraps the Mailtrap Sending HTTP API (stdlib only — no extra packages).
+Logs every dispatch to EmailLog. Reads API token from CompanySetting DB first,
+then falls back to MAILTRAP_API_TOKEN env var.
 """
 import json
 import logging
 import re as _re
 import urllib.error
 import urllib.request
+from email.utils import parseaddr
 from html.parser import HTMLParser
 
 from django.conf import settings
@@ -17,8 +18,8 @@ from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
-RESEND_API_URL = "https://api.resend.com/emails"
-USER_AGENT     = "ElvarionHoldings-Mailer/1.0 (https://elvarionholdings.com)"
+MAILTRAP_API_URL = "https://send.api.mailtrap.io/api/send"
+USER_AGENT       = "ElvarionHoldings-Mailer/1.0 (https://elvarionholdings.com)"
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
@@ -45,16 +46,26 @@ def html_to_text(html: str) -> str:
     return text
 
 
-def _get_api_key() -> str:
-    """Return active Resend API key: DB → env → empty."""
+def _parse_addr(raw: str, fallback_name: str = "") -> dict:
+    """Parse 'Name <email>' or plain email into Mailtrap's {email, name} dict."""
+    name, email = parseaddr((raw or "").strip())
+    obj = {"email": email or (raw or "").strip()}
+    final_name = name or (fallback_name or "").strip()
+    if final_name:
+        obj["name"] = final_name
+    return obj
+
+
+def _get_api_token() -> str:
+    """Return active Mailtrap API token: DB → env → empty."""
     try:
         from core.models import CompanySetting
         cs = CompanySetting.objects.filter(id=1).first()
-        if cs and cs.resend_api_key:
-            return cs.resend_api_key.strip()
+        if cs and cs.mailtrap_api_token:
+            return cs.mailtrap_api_token.strip()
     except Exception:
         pass
-    return getattr(settings, 'RESEND_API_KEY', '').strip()
+    return getattr(settings, 'MAILTRAP_API_TOKEN', '').strip()
 
 
 def _get_from_email() -> str:
@@ -93,7 +104,7 @@ def send_email(
     context:     dict = None,
 ) -> "EmailLog":
     """
-    Send a single email via Resend and log the result.
+    Send a single email via Mailtrap and log the result.
 
     Returns the saved EmailLog instance.
     """
@@ -122,49 +133,48 @@ def send_email(
         broadcast=broadcast,
     )
 
-    api_key = _get_api_key()
+    api_token = _get_api_token()
     from_addr = _get_from_email()
 
-    if not api_key:
+    if not api_token:
         # Fallback: log to console and mark failed
-        logger.warning("[Mailer] No Resend API key configured. Email not sent: %s → %s", subject, to_address)
+        logger.warning("[Mailer] No Mailtrap API token configured. Email not sent: %s → %s", subject, to_address)
         log.status = EmailLog.STATUS_FAILED
-        log.error_msg = "No Resend API key configured. Set it in Admin → Email & Resend panel."
+        log.error_msg = "No Mailtrap API token configured. Set it in Admin → Email & Mailtrap panel."
         log.save()
         return log
 
-    # Build recipient with optional display name
-    to_field = f"{to_name} <{to_address}>" if to_name else to_address
-
     payload = {
-        "from":    from_addr,
-        "to":      [to_field],
+        "from":    _parse_addr(from_addr),
+        "to":      [_parse_addr(to_address, fallback_name=to_name)],
         "subject": subject,
         "html":    body_html,
         "text":    body_text,
     }
     if reply_to:
-        payload["reply_to"] = reply_to
+        payload["reply_to"] = _parse_addr(reply_to)
     if cc:
-        payload["cc"] = cc
+        payload["cc"] = [_parse_addr(addr) for addr in cc if addr]
 
     data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(RESEND_API_URL, data=data, method="POST")
-    req.add_header("Authorization",  f"Bearer {api_key}")
-    req.add_header("Content-Type",   "application/json")
-    req.add_header("User-Agent",     USER_AGENT)
+    req = urllib.request.Request(MAILTRAP_API_URL, data=data, method="POST")
+    req.add_header("Authorization", f"Bearer {api_token}")
+    req.add_header("Content-Type",  "application/json")
+    req.add_header("Accept",        "application/json")
+    req.add_header("User-Agent",    USER_AGENT)
 
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             result = json.loads(resp.read())
-            log.resend_id = result.get("id", "")
-            log.status    = EmailLog.STATUS_SENT
-            logger.info("[Mailer] Sent OK id=%s subject=%r to=%s", log.resend_id, subject, to_address)
+            msg_ids = result.get("message_ids") or []
+            log.message_id = msg_ids[0] if msg_ids else result.get("id", "")
+            log.status     = EmailLog.STATUS_SENT
+            logger.info("[Mailer] Sent OK id=%s subject=%r to=%s", log.message_id, subject, to_address)
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")
         log.status    = EmailLog.STATUS_FAILED
         log.error_msg = f"HTTP {exc.code}: {body}"
-        logger.error("[Mailer] Resend HTTP %s: %s  subject=%r to=%s", exc.code, body, subject, to_address)
+        logger.error("[Mailer] Mailtrap HTTP %s: %s  subject=%r to=%s", exc.code, body, subject, to_address)
     except Exception as exc:
         log.status    = EmailLog.STATUS_FAILED
         log.error_msg = str(exc)
@@ -255,4 +265,3 @@ def send_broadcast(broadcast_id: int, sent_by: str = "system") -> "Broadcast":
     bc.sent_at      = timezone.now()
     bc.save()
     return bc
-

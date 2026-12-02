@@ -9,13 +9,13 @@ class MailerConfig(AppConfig):
 
     def ready(self):
         """
-        On every startup: if RESEND_API_KEY is set in the environment and
-        CompanySetting.resend_api_key is currently blank, write the key into the DB
+        On every startup: if MAILTRAP_API_TOKEN is set in the environment and
+        CompanySetting.mailtrap_api_token is currently blank, write the token into the DB
         so the mailer works immediately without any manual admin step.
         """
         import os
-        env_key = os.environ.get('RESEND_API_KEY', '').strip()
-        if not env_key:
+        env_token = os.environ.get('MAILTRAP_API_TOKEN', '').strip()
+        if not env_token:
             return
         try:
             from django.db import connection
@@ -25,8 +25,8 @@ class MailerConfig(AppConfig):
             from core.models import CompanySetting
             cs, _ = CompanySetting.objects.get_or_create(id=1)
             changed = False
-            if not cs.resend_api_key:
-                cs.resend_api_key = env_key
+            if not cs.mailtrap_api_token:
+                cs.mailtrap_api_token = env_token
                 changed = True
             if not cs.sender_email:
                 cs.sender_email = os.environ.get(
@@ -38,7 +38,7 @@ class MailerConfig(AppConfig):
                 cs.admin_email = 'support@elvarionholdings.com'
                 changed = True
             if changed:
-                cs.save(update_fields=['resend_api_key', 'sender_email', 'admin_email'])
+                cs.save(update_fields=['mailtrap_api_token', 'sender_email', 'admin_email'])
         except Exception:
             # Never crash the app startup for a seeding issue
             pass

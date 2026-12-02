@@ -3,7 +3,7 @@
 #  New → Blueprint → connect mandylim713/elvarion-holdings → Render auto-creates everything.
 #
 #  REQUIRED: After first deploy, go to Render Dashboard → elvarion-holdings → Environment
-#  and add:   RESEND_API_KEY = your-resend-api-key
+#  and add:   MAILTRAP_API_TOKEN = your-mailtrap-api-token
 #  Everything else is fully automatic.
 # ============================================================================
 databases:
@@ -33,8 +33,8 @@ services:
         value: "False"
       - key: WEB_CONCURRENCY
         value: "4"
-      # ---- Email / Resend (set RESEND_API_KEY in Render dashboard → Environment)
-      - key: RESEND_API_KEY
+      # ---- Email / Mailtrap (set MAILTRAP_API_TOKEN in dashboard → Environment)
+      - key: MAILTRAP_API_TOKEN
         sync: false
       - key: DEFAULT_FROM_EMAIL
         value: "Elvarion Holdings <support@elvarionholdings.com>"
