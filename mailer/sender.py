@@ -137,10 +137,42 @@ def send_email(
     from_addr = _get_from_email()
 
     if not api_token:
-        # Fallback: log to console and mark failed
-        logger.warning("[Mailer] No Mailtrap API token configured. Email not sent: %s → %s", subject, to_address)
+        # Check if SMTP fallback is configured (DB or ENV)
+        smtp_configured = False
+        try:
+            from core.models import CompanySetting
+            cs = CompanySetting.objects.filter(id=1).first()
+            smtp_configured = bool((cs and cs.smtp_host) or getattr(settings, 'EMAIL_HOST', ''))
+        except Exception:
+            smtp_configured = bool(getattr(settings, 'EMAIL_HOST', ''))
+
+        if smtp_configured:
+            from django.core.mail import EmailMultiAlternatives
+            try:
+                msg = EmailMultiAlternatives(
+                    subject=subject,
+                    body=body_text,
+                    from_email=from_addr,
+                    to=[to_address],
+                    cc=[addr for addr in (cc or []) if addr],
+                    reply_to=[reply_to] if reply_to else [],
+                )
+                msg.attach_alternative(body_html, "text/html")
+                msg.send(fail_silently=False)
+                log.message_id = "smtp"
+                log.status = EmailLog.STATUS_SENT
+                logger.info("[Mailer] Sent OK via SMTP subject=%r to=%s", subject, to_address)
+            except Exception as exc:
+                log.status = EmailLog.STATUS_FAILED
+                log.error_msg = f"SMTP error: {exc}"
+                logger.error("[Mailer] SMTP error: %s subject=%r to=%s", exc, subject, to_address)
+            log.save()
+            return log
+
+        # Neither Mailtrap nor SMTP configured
+        logger.warning("[Mailer] No Mailtrap API token or SMTP configured. Email not sent: %s → %s", subject, to_address)
         log.status = EmailLog.STATUS_FAILED
-        log.error_msg = "No Mailtrap API token configured. Set it in Admin → Email & Mailtrap panel."
+        log.error_msg = "No Mailtrap API token or SMTP server configured. Set it in Admin → Email & Mailtrap."
         log.save()
         return log
 
@@ -202,10 +234,10 @@ def send_broadcast(broadcast_id: int, sent_by: str = "system") -> "Broadcast":
     elif bc.audience == Broadcast.AUDIENCE_VERIFIED:
         users = User.objects.filter(is_active=True, is_staff=False, profile__email_verified=True)
     elif bc.audience == Broadcast.AUDIENCE_ACTIVE:
-        # Investors who have at least one portfolio entry
+        # Investors who have at least one investment entry
         try:
-            from core.models import Portfolio
-            investor_ids = Portfolio.objects.values_list('user_id', flat=True).distinct()
+            from core.models import UserInvestment
+            investor_ids = UserInvestment.objects.values_list('user_id', flat=True).distinct()
             users = User.objects.filter(pk__in=investor_ids, is_active=True)
         except Exception:
             users = User.objects.filter(is_active=True, is_staff=False)

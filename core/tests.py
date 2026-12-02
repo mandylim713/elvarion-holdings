@@ -342,7 +342,8 @@ class TestEmailCodes(TestCase):
         r = self.client.post(reverse('register'), {
             'full_name': 'Jane Doe', 'username': 'jane', 'email': 'jane@example.com', 'password': 'Str0ng!Pass', 'password_confirm': 'Str0ng!Pass'})
         self.assertRedirects(r, reverse('verify_email'))
-        self.assertEqual(len(mail.outbox), 1)
+        user_mails = [m for m in mail.outbox if 'jane@example.com' in m.to]
+        self.assertEqual(len(user_mails), 1)
         self.assertEqual(self.client.get(reverse('dashboard')).status_code, 302)       # gated until verified
         r = self.client.post(reverse('resend_otp'), {'purpose': 'verify'})              # too soon
         self.assertFalse(r.json()['ok']); self.assertGreater(r.json()['wait'], 0)
@@ -351,12 +352,16 @@ class TestEmailCodes(TestCase):
         self.client.post(reverse('verify_email'), {'code': self._last_code()})
         self.assertTrue(User.objects.get(username='jane').profile.email_verified)
         self.assertEqual(self.client.get(reverse('dashboard')).status_code, 200)
+        # Welcome email sent after confirming email
+        self.assertTrue(any('Welcome Aboard' in m.subject for m in mail.outbox if 'jane@example.com' in m.to))
 
     def test_resend_after_wait_sends_new_code(self):
         self.client.post(reverse('register'), {'full_name': 'J D', 'username': 'jd', 'email': 'jd@example.com', 'password': 'Str0ng!Pass', 'password_confirm': 'Str0ng!Pass'})
         EmailOTP.objects.update(created_at=timezone.now() - timedelta(minutes=5))
         r = self.client.post(reverse('resend_otp'), {'purpose': 'verify'})
-        self.assertTrue(r.json()['ok']); self.assertEqual(len(mail.outbox), 2)
+        self.assertTrue(r.json()['ok'])
+        user_mails = [m for m in mail.outbox if 'jd@example.com' in m.to]
+        self.assertEqual(len(user_mails), 2)
 
     def test_forgot_and_reset_password(self):
         u = User.objects.create_user('bob', 'bob@example.com', 'Old!Passw0rd'); UserProfile.objects.create(user=u, email_verified=True)
@@ -470,7 +475,10 @@ class TestSeparateAdminLogin(TestCase):
         self.assertEqual(cs.sender_email, 'Elvarion Holdings <support@elvarionholdings.com>')
         self.assertEqual(cs.admin_email, 'support@elvarionholdings.com')
         self.assertTrue(cs.require_email_verification)
-
+        # Send live test email (must not crash on removed get_resend_api_key)
+        r = self.client.post(reverse('admin_send_test_email'), {'test_email': 'boss@example.com'})
+        self.assertRedirects(r, '/management/#email')
+        self.assertTrue(any('Email Delivery Test' in m.subject for m in mail.outbox))
 
 
 class TestInvestmentTerms(TestCase):
@@ -706,3 +714,70 @@ class TestWithdrawalApps(TestCase):
         self.assertEqual(WithdrawalRequest.objects.filter(user=u).count(), 1)
         self.client.post('/withdraw/', {'amount': '100', 'payout_method': 'Bank Transfer', 'bank_name': 'X', 'account_name': 'Y', 'account_number': '1'})
         self.assertEqual(WithdrawalRequest.objects.filter(user=u).count(), 1)
+
+
+@override_settings(EMAIL_HOST='smtp.test.invalid')
+class TestEmailFlows(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user('adm2', 'adm2@example.com', 'Adm!Passw0rd', is_staff=True)
+        UserProfile.objects.create(user=self.admin, email_verified=True)
+        self.inv = User.objects.create_user('inv2', 'inv2@example.com', 'Inv!Passw0rd', first_name='Alex')
+        self.profile = UserProfile.objects.create(user=self.inv, email_verified=True, wallet_balance=Decimal('5000.00'))
+
+    def test_relative_cta_url_expanded_and_logged(self):
+        from mailer.models import EmailLog
+        otp.notify_admin('Test Alert', 'Check this out', cta_url='/management/#deposits')
+        self.assertEqual(len(mail.outbox), 1)
+        html = mail.outbox[0].alternatives[0][0]
+        self.assertIn('https://elvarionholdings.com/management/#deposits', html)
+        self.assertTrue(EmailLog.objects.filter(subject__contains='Test Alert', status='sent').exists())
+
+    def test_otp_log_redacts_code(self):
+        from mailer.models import EmailLog
+        ok, _w, _m = otp.send_code(self.inv, 'verify')
+        self.assertTrue(ok)
+        import re
+        code = re.search(r'Code: (\d{6})', mail.outbox[-1].body).group(1)
+        log = EmailLog.objects.filter(to_address='inv2@example.com', sent_by='otp:verify').first()
+        self.assertIsNotNone(log)
+        self.assertNotIn(code, log.body_text)
+        self.assertNotIn(code, log.body_html)
+
+    def test_send_test_email_fails_when_unconfigured(self):
+        with override_settings(EMAIL_HOST='', MAILTRAP_API_TOKEN=''):
+            cs = CompanySetting.get_settings()
+            cs.mailtrap_api_token = ''
+            cs.smtp_host = ''
+            cs.save()
+            with self.assertRaises(ValueError):
+                otp.send_test_email('inv2@example.com')
+
+    def test_loan_and_kyc_reject_notifications(self):
+        from core.models import KYCSubmission, LoanApplication, LoanTierCriteria
+        self.client.login(username='adm2', password='Adm!Passw0rd')
+        tier = LoanTierCriteria.objects.create(tier_name='Bronze', min_deposit_required=Decimal('0'), min_loan_amount=Decimal('100'), max_loan_amount=Decimal('5000'))
+        loan = LoanApplication.objects.create(
+            user=self.inv, tier=tier, amount_requested=Decimal('1000'), term_months=6,
+            monthly_interest_rate=Decimal('2.0'), total_interest=Decimal('120'),
+            total_repayable=Decimal('1120'), monthly_installment=Decimal('186.67'),
+        )
+        self.client.post(reverse('admin_loan_action', kwargs={'loan_id': loan.id, 'action': 'approve'}))
+        self.assertTrue(any('Loan Approved' in m.subject for m in mail.outbox if 'inv2@example.com' in m.to))
+
+        kyc = KYCSubmission.objects.create(
+            user=self.inv, full_legal_name='Alex Doe', date_of_birth='1990-01-01',
+            residential_address='1 Main St', city='New York', postal_code='10001',
+            country='United States', id_type='passport', id_number='P123',
+        )
+        self.client.post(reverse('admin_kyc_action', kwargs={'submission_id': kyc.id, 'action': 'reject'}), {'admin_notes': 'Blurry photo'})
+        self.assertTrue(any('Identity Verification Declined' in m.subject for m in mail.outbox if 'inv2@example.com' in m.to))
+
+    def test_mailer_smtp_fallback(self):
+        from mailer.sender import send_email
+        cs = CompanySetting.get_settings()
+        cs.mailtrap_api_token = ''
+        cs.save()
+        log = send_email('inv2@example.com', 'SMTP Test', '<p>Hello SMTP</p>')
+        self.assertEqual(log.status, 'sent')
+        self.assertEqual(log.message_id, 'smtp')
+        self.assertTrue(any('SMTP Test' in m.subject for m in mail.outbox))

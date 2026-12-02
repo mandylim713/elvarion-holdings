@@ -21,7 +21,7 @@ def run():
     company, company_new = CompanySetting.objects.get_or_create(id=1)
     # Always sync the Mailtrap token from environment (env is authoritative on hosted deploys)
     env_mailtrap_token = os.environ.get('MAILTRAP_API_TOKEN', '').strip()
-    if company_new or not company.mailtrap_api_token:
+    if company_new:
       company.site_name = "Elvarion Holdings"
       company.domain = "elvarionholdings.com"
       company.support_email = "support@elvarionholdings.com"
@@ -39,7 +39,7 @@ def run():
       company.bank_routing_swift = "CHASUS33 / Routing: 021000021"
       company.save()
     elif env_mailtrap_token and company.mailtrap_api_token != env_mailtrap_token:
-      # Existing record but env has an updated token — sync it
+      # Existing record and env has an updated token — sync only the token
       company.mailtrap_api_token = env_mailtrap_token
       company.save(update_fields=['mailtrap_api_token'])
     print("[*] Company settings configured")

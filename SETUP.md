@@ -12,14 +12,15 @@ cron-job.org or UptimeRobot at a 5 minute interval so it stays awake. Dashboards
 investor opens them, so nobody is ever short-changed.
 Manual run: `python manage.py run_jobs`
 
-## Email codes (OTP), forgot password, and admin notifications (Resend)
-Resend is pre-configured and fully integrated with `elvarionholdings.com`:
-- **Admin Console Management:** Go to Admin Console (`/management/#email`) > **Email & Resend** to configure or update your Resend API Key, Sender address, and Admin Alert Email at any time without restarting the server.
+## Email codes (OTP), forgot password, and admin notifications (Mailtrap / SMTP)
+Mailtrap Sending API (with optional SMTP fallback) is integrated with `elvarionholdings.com`:
+- **Admin Console Management:** Go to Admin Console (`/management/#email`) > **Email & Mailtrap** to configure or update your Mailtrap API Token (or SMTP fallback), Sender address, and Admin Alert Email at any time without restarting the server.
 - **Instant Test Tool:** Test your email deliverability directly in Admin Console with one click using the built-in "Send Live Test Email" tool.
-- **Environment Variable Fallback:** You can also set `RESEND_API_KEY` and `DEFAULT_FROM_EMAIL` in Render environment variables:
-  - `RESEND_API_KEY`: your Resend API key (get it from resend.com/api-keys)
+- **Environment Variable Fallback:** You can also set `MAILTRAP_API_TOKEN` and `DEFAULT_FROM_EMAIL` in Render environment variables:
+  - `MAILTRAP_API_TOKEN`: your Mailtrap Sending API token (get it from mailtrap.io/api-tokens after verifying `elvarionholdings.com`)
   - `DEFAULT_FROM_EMAIL`: `Elvarion Holdings <support@elvarionholdings.com>`
-- **Automatic Admin Alerts:** The platform automatically dispatches institutional email alerts to `support@elvarionholdings.com` whenever an investor submits a new deposit, requests a withdrawal, applies for a loan, or submits KYC identity documents.
+  - Or set `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` to use SMTP instead.
+- **Automatic Alerts & Audit Log:** The platform automatically sends emails for registration OTPs, welcome confirmations, password resets, investments, deposits, withdrawals, loans, and KYC decisions, and records every send/failure in `/mail/logs/`.
 - Codes: 6 digits, valid 10 minutes, 5 tries, one new code per 60 seconds (resend button + `/auth/resend-otp/`).
 
 ## Live prices

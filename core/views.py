@@ -110,10 +110,22 @@ def register_view(request):
         )
 
         login(request, user)
+        otp.notify_admin(
+            f"New Investor Registration: @{user.username}",
+            f"A new investor account was created for {full_name or user.username} ({user.email}).",
+            cta_url="/management/#users",
+        )
         if otp.verification_enforced():
             ok, _w, msg = otp.send_code(user, 'verify')
-            messages.success(request, 'Account created. ' + msg if ok else 'Account created. ' + msg)
+            (messages.success if ok else messages.warning)(request, 'Account created. ' + msg)
             return redirect('verify_email')
+        otp.notify(
+            user,
+            'Welcome to Elvarion Holdings',
+            f"Welcome, {user.first_name or user.username}! Your investor account ({user.username}) is now active and ready to use.",
+            cta_url="/dashboard/",
+            cta_text="Open Dashboard",
+        )
         messages.success(request, f'Welcome to Elvarion Holdings, {user.first_name or user.username}. Your account is ready.')
         return redirect('dashboard')
 
@@ -148,7 +160,7 @@ def login_view(request):
             if profile.two_factor and otp.codes_available() and user.email:
                 request.session['pending_2fa'] = {'uid': user.id, 'remember': remember_me, 'next': nxt}
                 ok, _w, msg = otp.send_code(user, 'login')
-                messages.info(request, msg)
+                (messages.info if ok else messages.error)(request, msg)
                 return redirect('login_verify')
             return _finish_login(request, user, remember_me, nxt)
         else:
@@ -196,6 +208,13 @@ def verify_email(request):
         if otp.check_code(request.user, 'verify', request.POST.get('code')):
             profile.email_verified = True
             profile.save(update_fields=['email_verified'])
+            otp.notify(
+                request.user,
+                'Email Confirmed — Welcome Aboard',
+                f"Welcome, {request.user.first_name or request.user.username}! Your email address is confirmed and your Elvarion Holdings investor account is fully active.",
+                cta_url="/dashboard/",
+                cta_text="Go to Dashboard",
+            )
             messages.success(request, 'Email confirmed. Welcome aboard.')
             return redirect('dashboard')
         messages.error(request, 'That code is not right or has expired.')
@@ -528,6 +547,18 @@ def create_investment(request):
             is_credit=False
         )
 
+    otp.notify(
+        request.user,
+        'Investment Activated',
+        f"Your ${amount:,.2f} investment in {plan.title} ({plan.area.name}) is now active. Projected ROI: ${projected_roi:,.2f}.",
+        cta_url="/dashboard/",
+        cta_text="View Portfolio",
+    )
+    otp.notify_admin(
+        f"New Investment: ${amount:,.2f} ({plan.title})",
+        f"Investor @{request.user.username} activated a ${amount:,.2f} investment in {plan.title}.",
+        cta_url="/management/#investments",
+    )
     messages.success(request, f'Successfully activated ${amount:,.2f} investment in {plan.title}! Your ROI is now reading live.')
     return redirect('dashboard')
 
@@ -1232,6 +1263,13 @@ def admin_kyc_action(request, submission_id, action):
         profile.kyc_status = 'unverified'
         profile.save()
 
+        otp.notify(
+            submission.user,
+            'Identity Verification Declined',
+            f"Your identity verification dossier could not be approved. Reason: {submission.admin_notes}\nPlease upload updated documents in your dashboard.",
+            cta_url="/dashboard/",
+            cta_text="Resubmit Documents",
+        )
         messages.warning(request, f"KYC for {submission.full_legal_name} was declined.")
 
     return redirect('/management/#kyc')
@@ -1264,12 +1302,26 @@ def admin_loan_action(request, loan_id, action):
             description=f"Approved Private Credit Loan #{loan_ref}",
             is_credit=True
         )
+        otp.notify(
+            loan.user,
+            'Loan Approved & Disbursed',
+            f"Your private credit loan (#{loan_ref}) for ${loan.amount_requested:,.2f} has been approved and credited to your loan balance.",
+            cta_url="/dashboard/",
+            cta_text="View Loan Balance",
+        )
         messages.success(request, f"Loan #{loan_ref} for ${loan.amount_requested:,.2f} approved and disbursed to {loan.user.username}'s loan balance.")
     elif action == 'reject':
         loan.status = 'rejected'
         loan.reviewed_at = timezone.now()
         loan.admin_notes = admin_note or 'Declined based on underwriting review.'
         loan.save()
+        otp.notify(
+            loan.user,
+            'Loan Application Update',
+            f"Your loan application (#{str(loan.loan_reference)[:8]}) for ${loan.amount_requested:,.2f} was declined. Note: {loan.admin_notes}",
+            cta_url="/dashboard/",
+            cta_text="Open Dashboard",
+        )
         messages.warning(request, f"Loan #{str(loan.loan_reference)[:8]} declined.")
 
     return redirect('/management/#loans')

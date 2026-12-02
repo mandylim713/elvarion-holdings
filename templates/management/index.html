@@ -560,7 +560,15 @@
           </div>
           <ul style="margin:0;padding:0 0 0 18px;font-size:.84rem;color:var(--ink-2);line-height:1.7">
             <li><b>Domain:</b> <code>{{ settings.domain }}</code></li>
-            <li><b>Status:</b> <span style="color:var(--ok);font-weight:700"><i class="fas fa-check-circle"></i> Verified on Mailtrap</span></li>
+            <li><b>Status:</b>
+              {% if mailtrap_configured %}
+                <span style="color:var(--ok);font-weight:700"><i class="fas fa-check-circle"></i> Mailtrap API Active</span>
+              {% elif email_configured %}
+                <span style="color:var(--ok);font-weight:700"><i class="fas fa-check-circle"></i> SMTP Fallback Active</span>
+              {% else %}
+                <span style="color:var(--warn);font-weight:700"><i class="fas fa-triangle-exclamation"></i> Not Configured — Enter Mailtrap Token or SMTP</span>
+              {% endif %}
+            </li>
             <li><b>Supported Features:</b> Sign-up OTPs, Password Resets, Deposit Receipts, Withdrawal Notifications, Executive Alerts.</li>
             <li><b>Default From:</b> <code>{{ active_sender }}</code></li>
           </ul>

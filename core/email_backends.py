@@ -199,9 +199,11 @@ class ConfiguredEmailBackend(BaseEmailBackend):
             user = cs.smtp_user if cs and cs.smtp_user else getattr(settings, 'EMAIL_HOST_USER', '')
             pwd = cs.smtp_password if cs and cs.smtp_password else getattr(settings, 'EMAIL_HOST_PASSWORD', '')
             use_tls = cs.smtp_use_tls if cs and cs.smtp_host else getattr(settings, 'EMAIL_USE_TLS', True)
+            use_ssl = (port == 465)
             backend = SmtpBackend(
                 host=host, port=port, username=user, password=pwd,
-                use_tls=use_tls, fail_silently=self.fail_silently
+                use_tls=(use_tls and not use_ssl), use_ssl=use_ssl,
+                fail_silently=self.fail_silently
             )
             return backend.send_messages(email_messages)
 

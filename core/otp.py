@@ -1,6 +1,7 @@
 """Email one-time codes (sign-up verification, sign-in, password reset) and notification emails."""
 import hashlib
 import hmac
+import logging
 import secrets
 from datetime import timedelta
 
@@ -10,6 +11,8 @@ from django.utils import timezone
 
 from .models import EmailOTP, CompanySetting
 from .email_backends import get_active_mailtrap_token, get_active_from_email
+
+logger = logging.getLogger(__name__)
 
 CODE_TTL = 10          # minutes
 RESEND_WAIT = 60       # seconds between codes
@@ -70,10 +73,30 @@ def _brand_html(title, intro, code, minutes):
 </div></div></div>"""
 
 
+def _record_email_log(to_address, subject, body_html, body_text='', status='sent', error_msg='', to_name='', sent_by='system'):
+    """Best-effort audit trail in mailer.EmailLog for OTP and notification emails."""
+    try:
+        from mailer.models import EmailLog
+        EmailLog.objects.create(
+            to_address=to_address,
+            to_name=to_name[:120] if to_name else '',
+            subject=subject[:300],
+            body_html=body_html,
+            body_text=body_text,
+            status=status,
+            error_msg=str(error_msg)[:2000] if error_msg else '',
+            sent_by=sent_by,
+        )
+    except Exception:
+        pass
+
+
 def _brand_notification_html(title, message, cta_url=None, cta_text=None):
     cs = CompanySetting.get_settings()
     name = cs.site_name or 'Elvarion Holdings'
     domain = cs.domain or 'elvarionholdings.com'
+    if cta_url and cta_url.startswith('/'):
+        cta_url = f"https://{domain}{cta_url}"
     button_html = ''
     if cta_url and cta_text:
         button_html = f"""<div style="text-align:center;margin:26px 0 10px">
@@ -103,22 +126,38 @@ def send_code(user, purpose):
         return False, 600, 'Too many codes requested. Please try again later.'
     EmailOTP.objects.filter(user=user, purpose=purpose, used=False).update(used=True)
     code = f"{secrets.randbelow(1000000):06d}"
-    EmailOTP.objects.create(user=user, purpose=purpose, code_hash=_hash(user, purpose, code),
-                            expires_at=timezone.now() + timedelta(minutes=CODE_TTL))
+    otp_obj = EmailOTP.objects.create(
+        user=user, purpose=purpose, code_hash=_hash(user, purpose, code),
+        expires_at=timezone.now() + timedelta(minutes=CODE_TTL),
+    )
     title, intro = PURPOSE_TEXT[purpose]
     cs = CompanySetting.get_settings()
     name = cs.site_name or 'Elvarion Holdings'
     from_email = cs.get_sender_email()
-    msg = EmailMultiAlternatives(f"{code} is your {name} code", f"{title}\n\n{intro}\n\nCode: {code}\nIt expires in {CODE_TTL} minutes.",
-                                 from_email, [user.email])
-    msg.attach_alternative(_brand_html(title, intro, code, CODE_TTL), 'text/html')
+    subject = f"{code} is your {name} code"
+    text_body = f"{title}\n\n{intro}\n\nCode: {code}\nIt expires in {CODE_TTL} minutes."
+    html_body = _brand_html(title, intro, code, CODE_TTL)
+    msg = EmailMultiAlternatives(subject, text_body, from_email, [user.email])
+    msg.attach_alternative(html_body, 'text/html')
+    to_name = f"{user.first_name} {user.last_name}".strip() or user.username
     try:
-        msg.send()
+        msg.send(fail_silently=False)
     except Exception as e:
-        print('[otp] email failed:', e)
+        otp_obj.delete()  # Don't impose a 60s resend cooldown when delivery failed
+        logger.error('[otp] email failed (%s -> %s): %s', purpose, user.email, e)
+        _record_email_log(
+            user.email, f"[OTP:{purpose}] {title}",
+            html_body.replace(code, '••••••'), text_body.replace(code, '••••••'),
+            status='failed', error_msg=str(e), to_name=to_name, sent_by=f'otp:{purpose}',
+        )
         return False, 0, f'We could not send the email right now ({e}). Please try again in a moment.'
+    _record_email_log(
+        user.email, f"[OTP:{purpose}] {title}",
+        html_body.replace(code, '••••••'), text_body.replace(code, '••••••'),
+        status='sent', to_name=to_name, sent_by=f'otp:{purpose}',
+    )
     if not email_configured():
-        print(f"[otp] (no email service configured) code for {user.email} / {purpose}: {code}")
+        logger.info("[otp] (no email service configured) code for %s / %s: %s", user.email, purpose, code)
     return True, RESEND_WAIT, f'We sent a 6-digit code to {mask_email(user.email)}.'
 
 
@@ -148,22 +187,34 @@ def notify(user, subject, message, cta_url=None, cta_text=None):
     """Institutional notification email, sent to an investor."""
     try:
         if not (email_configured() and user.email and getattr(user.profile, 'email_notifications', True)):
-            return
+            return False
         cs = CompanySetting.get_settings()
         name = cs.site_name or 'Elvarion Holdings'
         from_email = cs.get_sender_email()
-        msg = EmailMultiAlternatives(f"{subject} | {name}", f"{subject}\n\n{message}\n\n{name}", from_email, [user.email])
-        msg.attach_alternative(_brand_notification_html(subject, message, cta_url, cta_text), 'text/html')
-        msg.send(fail_silently=True)
+        full_subject = f"{subject} | {name}"
+        text_body = f"{subject}\n\n{message}\n\n{name}"
+        html_body = _brand_notification_html(subject, message, cta_url, cta_text)
+        to_name = f"{user.first_name} {user.last_name}".strip() or user.username
+        msg = EmailMultiAlternatives(full_subject, text_body, from_email, [user.email])
+        msg.attach_alternative(html_body, 'text/html')
+        try:
+            msg.send(fail_silently=False)
+            _record_email_log(user.email, full_subject, html_body, text_body, status='sent', to_name=to_name, sent_by='notify')
+            return True
+        except Exception as send_err:
+            logger.error('[otp notify] failed (%s -> %s): %s', subject, user.email, send_err)
+            _record_email_log(user.email, full_subject, html_body, text_body, status='failed', error_msg=str(send_err), to_name=to_name, sent_by='notify')
+            return False
     except Exception as e:
-        print('[otp notify] failed:', e)
+        logger.error('[otp notify] unexpected error: %s', e)
+        return False
 
 
 def notify_admin(subject, message, cta_url=None):
     """Send immediate alert to company administrator(s) when transactions, KYC, or loans occur."""
     try:
         if not email_configured():
-            return
+            return False
         from django.contrib.auth.models import User
         cs = CompanySetting.get_settings()
         recipients = []
@@ -175,33 +226,60 @@ def notify_admin(subject, message, cta_url=None):
                 recipients.extend(staff_emails)
 
         if not recipients:
-            return
+            return False
 
         name = cs.site_name or 'Elvarion Holdings'
         from_email = cs.get_sender_email()
         cta_text = "Review in Admin Console" if cta_url else None
-        msg = EmailMultiAlternatives(f"[ADMIN ALERT] {subject} - {name}", f"ADMIN ALERT:\n\n{subject}\n\n{message}", from_email, recipients)
-        msg.attach_alternative(_brand_notification_html(f"Admin Alert: {subject}", message, cta_url, cta_text), 'text/html')
-        msg.send(fail_silently=True)
+        full_subject = f"[ADMIN ALERT] {subject} - {name}"
+        text_body = f"ADMIN ALERT:\n\n{subject}\n\n{message}"
+        html_body = _brand_notification_html(f"Admin Alert: {subject}", message, cta_url, cta_text)
+        msg = EmailMultiAlternatives(full_subject, text_body, from_email, recipients)
+        msg.attach_alternative(html_body, 'text/html')
+        try:
+            msg.send(fail_silently=False)
+            for addr in recipients:
+                _record_email_log(addr, full_subject, html_body, text_body, status='sent', to_name='Admin', sent_by='notify_admin')
+            return True
+        except Exception as send_err:
+            logger.error('[otp notify_admin] failed (%s): %s', subject, send_err)
+            for addr in recipients:
+                _record_email_log(addr, full_subject, html_body, text_body, status='failed', error_msg=str(send_err), to_name='Admin', sent_by='notify_admin')
+            return False
     except Exception as e:
-        print('[otp notify_admin] failed:', e)
+        logger.error('[otp notify_admin] unexpected error: %s', e)
+        return False
 
 
 def send_test_email(to_email):
-    """Send a live test message to verify Resend or mail backend delivery."""
+    """Send a live test message to verify Mailtrap or SMTP backend delivery."""
     cs = CompanySetting.get_settings()
+    if not email_configured():
+        raise ValueError(
+            "No email provider is configured yet. Enter your Mailtrap API Token (or SMTP credentials) "
+            "and click 'Save Email Settings' first."
+        )
     name = cs.site_name or 'Elvarion Holdings'
-    key = cs.get_resend_api_key()
-    provider = "Resend API" if key else "Configured SMTP Mailer"
+    token = cs.get_mailtrap_api_token()
+    provider = "Mailtrap Sending API" if token else "Configured SMTP Mailer"
     from_email = cs.get_sender_email()
 
-    subject = f"Resend Connection Test - {name}"
+    subject = f"Email Delivery Test - {name}"
     body = (
         f"Congratulations!\n\n"
         f"Your mailing system ({provider}) is successfully connected to {cs.domain}.\n\n"
         f"Active Sender: {from_email}\n"
         f"Recipient: {to_email}\n"
         f"Server Timestamp: {timezone.now():%Y-%m-%d %H:%M:%S UTC}\n"
+    )
+    html_body = _brand_notification_html(
+        "Email System Connected",
+        f"Your mailing system has been verified and is operational for <strong>{cs.domain}</strong>.<br><br>"
+        f"<strong>Sender:</strong> {from_email}<br>"
+        f"<strong>Provider:</strong> {provider}<br><br>"
+        f"Your platform is now equipped to seamlessly deliver investor OTP verification codes, deposit receipts, withdrawal updates, and instant administrator alerts.",
+        cta_url=f"https://{cs.domain}/management/#email",
+        cta_text="Open Admin Console",
     )
 
     msg = EmailMultiAlternatives(
@@ -210,17 +288,11 @@ def send_test_email(to_email):
         from_email=from_email,
         to=[to_email]
     )
-    msg.attach_alternative(
-        _brand_notification_html(
-            "Resend Email System Connected",
-            f"Your Resend mailing system has been verified and is operational for <strong>{cs.domain}</strong>.<br><br>"
-            f"<strong>Sender:</strong> {from_email}<br>"
-            f"<strong>Provider:</strong> {provider}<br><br>"
-            f"Your platform is now equipped to seamlessly deliver investor OTP verification codes, deposit receipts, withdrawal updates, and instant administrator alerts.",
-            cta_url=f"https://{cs.domain}/management/#email",
-            cta_text="Open Admin Console"
-        ),
-        'text/html'
-    )
-    msg.send(fail_silently=False)
+    msg.attach_alternative(html_body, 'text/html')
+    try:
+        msg.send(fail_silently=False)
+        _record_email_log(to_email, subject, html_body, body, status='sent', sent_by='test_email')
+    except Exception as e:
+        _record_email_log(to_email, subject, html_body, body, status='failed', error_msg=str(e), sent_by='test_email')
+        raise
     return True, f"Test email successfully dispatched to {to_email} via {provider}."
